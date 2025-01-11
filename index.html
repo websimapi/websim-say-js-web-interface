@@ -1,0 +1,252 @@
+<html><head><base href="." />
+<script>
+// package.json generator
+function generatePackageJSON() {
+  const pkg = {
+    "name": "say-js-websocket",
+    "version": "1.0.0",
+    "description": "Web interface for say.js TTS",
+    "main": "server.js",
+    "scripts": {
+      "start": "node server.js"
+    },
+    "dependencies": {
+      "say": "^0.16.0",
+      "ws": "^8.13.0",
+      "express": "^4.18.2"
+    }
+  };
+  return JSON.stringify(pkg, null, 2);
+}
+
+// server.js generator 
+function generateServerJS() {
+  return `const express = require('express');
+const WebSocket = require('ws');
+const say = require('say');
+const path = require('path');
+
+const app = express();
+const port = 3000;
+
+// Serve static files from public directory
+app.use(express.static('public'));
+
+// Create HTTP server
+const server = app.listen(port, () => {
+  console.log(\`Server running at http://localhost:\${port}\`);
+});
+
+// Create WebSocket server
+const wss = new WebSocket.Server({ server });
+
+// WebSocket connection handler
+wss.on('connection', (ws) => {
+  console.log('Client connected');
+
+  ws.on('message', (message) => {
+    try {
+      const data = JSON.parse(message);
+      
+      switch(data.type) {
+        case 'speak':
+          say.speak(data.text, data.voice, data.speed, (err) => {
+            if (err) {
+              ws.send(JSON.stringify({
+                type: 'error',
+                message: err.message
+              }));
+            }
+          });
+          break;
+
+        case 'stop':
+          say.stop();
+          break;
+
+        case 'getVoices':
+          say.getInstalledVoices((err, voices) => {
+            if (err) {
+              ws.send(JSON.stringify({
+                type: 'error',
+                message: err.message
+              }));
+            } else {
+              ws.send(JSON.stringify({
+                type: 'voices',
+                voices: voices || []
+              }));
+            }
+          });
+          break;
+      }
+    } catch (err) {
+      ws.send(JSON.stringify({
+        type: 'error',
+        message: err.message
+      }));
+    }
+  });
+
+  ws.on('close', () => {
+    console.log('Client disconnected');
+  });
+});`;
+}
+
+// HTML generator
+function generateIndexHTML() {
+  return `<!DOCTYPE html>
+<html>
+<head>
+  <title>Say.js Web Interface</title>
+  <style>
+    body {
+      font-family: system-ui, sans-serif;
+      max-width: 800px;
+      margin: 2rem auto;
+      padding: 0 1rem;
+    }
+    
+    .container {
+      background: #f5f5f5;
+      padding: 2rem;
+      border-radius: 8px;
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 100px;
+      margin: 1rem 0;
+      padding: 0.5rem;
+    }
+
+    .controls {
+      display: flex;
+      gap: 1rem;
+      margin-bottom: 1rem;
+    }
+
+    button {
+      padding: 0.5rem 1rem;
+      background: #0066cc;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+
+    button:hover {
+      background: #0052a3;
+    }
+
+    select {
+      padding: 0.5rem;
+      min-width: 200px;
+    }
+
+    #status {
+      margin-top: 1rem;
+      padding: 1rem;
+      border-radius: 4px;
+    }
+
+    .connected {
+      background: #d4edda;
+      color: #155724;
+    }
+
+    .disconnected {
+      background: #f8d7da;
+      color: #721c24;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Say.js Web Interface</h1>
+    
+    <div class="controls">
+      <select id="voice">
+        <option value="">Default Voice</option>
+      </select>
+      
+      <select id="speed">
+        <option value="1">Normal Speed</option>
+        <option value="0.5">Slow</option>
+        <option value="2">Fast</option>
+      </select>
+    </div>
+
+    <textarea id="text" placeholder="Enter text to speak..."></textarea>
+    
+    <div>
+      <button onclick="speak()">Speak</button>
+      <button onclick="stop()">Stop</button>
+    </div>
+
+    <div id="status"></div>
+  </div>
+
+  <script>
+    let ws;
+    const status = document.getElementById('status');
+    
+    function connect() {
+      ws = new WebSocket('ws://localhost:3000');
+      
+      ws.onopen = () => {
+        status.textContent = 'Connected to server';
+        status.className = 'connected';
+        ws.send(JSON.stringify({ type: 'getVoices' }));
+      };
+      
+      ws.onclose = () => {
+        status.textContent = 'Disconnected from server';
+        status.className = 'disconnected';
+        setTimeout(connect, 1000);
+      };
+      
+      ws.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+        
+        if (data.type === 'voices') {
+          const voiceSelect = document.getElementById('voice');
+          data.voices.forEach(voice => {
+            const option = document.createElement('option');
+            option.value = voice;
+            option.textContent = voice;
+            voiceSelect.appendChild(option);
+          });
+        }
+        
+        if (data.type === 'error') {
+          status.textContent = 'Error: ' + data.message;
+          status.className = 'disconnected';
+        }
+      };
+    }
+    
+    function speak() {
+      const text = document.getElementById('text').value;
+      const voice = document.getElementById('voice').value;
+      const speed = document.getElementById('speed').value;
+      
+      ws.send(JSON.stringify({
+        type: 'speak',
+        text,
+        voice,
+        speed: parseFloat(speed)
+      }));
+    }
+    
+    function stop() {
+      ws.send(JSON.stringify({
+        type: 'stop'
+      }));
+    }
+    
+    connect();
+  </script>
+</body>
+</html><script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
